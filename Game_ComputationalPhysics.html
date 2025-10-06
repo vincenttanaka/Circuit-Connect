@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Circuit Connect ⚡</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+        :root {
+            --bg: #0d1217;
+            --panel: #1a202c;
+            --ink: #e7edf3;
+            --muted: #9aa6b2;
+            --grid: #28303f;
+            --wire: #7dd3fc;
+            --live: #fcd34d;
+            --battery: #dc3545;
+            --bulb: #4682b4;
+            --bulb-on: #ffffff;
+            --wall: #374151;
+            --highlight: #22d3ee;
+            --shadow-light: 0 0 10px rgba(74, 222, 128, 0.5);
+            --shadow-win: 0 0 20px #f87171, 0 0 30px #f87171;
+            --bulb-glow: 0 0 15px #ffffff, 0 0 25px #ffffff;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--ink);
+            display: grid;
+            place-items: center;
+        }
+
+        .wrap {
+            width: min(920px, 96vw);
+            padding: 20px;
+        }
+
+        h1 {
+            font-size: 28px;
+            text-align: center;
+            margin: 10px 0;
+            color: var(--highlight);
+            text-shadow: 0 0 5px var(--highlight);
+        }
+
+        p {
+            text-align: center;
+            margin: 0 0 15px;
+            color: var(--muted);
+        }
+
+        .ui-panel {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            margin: 8px 0 14px;
+            background: var(--panel);
+            border-radius: 16px;
+            padding: 12px 20px;
+            border: 2px solid var(--grid);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        .controls, .status {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        button,
+        select {
+            background: var(--bg);
+            color: var(--ink);
+            border: 1px solid var(--wall);
+            padding: 12px 18px;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: border-color 0.3s, transform 0.1s, box-shadow 0.3s;
+            font-weight: 500;
+        }
+
+        button:hover,
+        select:hover {
+            border-color: var(--highlight);
+            box-shadow: 0 0 8px rgba(34, 211, 238, 0.5);
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        .pill {
+            background: var(--bg);
+            border: 1px solid var(--wall);
+            padding: 10px 16px;
+            border-radius: 999px;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        canvas {
+            display: block;
+            background: #0b1118;
+            border: 2px solid var(--wall);
+            border-radius: 18px;
+            margin: 0 auto;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+        }
+
+        .legend {
+            margin-top: 15px;
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            align-items: center;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .box {
+            width: 15px;
+            height: 15px;
+            border-radius: 4px;
+            display: inline-block;
+            margin-right: 8px;
+        }
+        
+        #win-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(5px);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.5s ease-in-out;
+        }
+        
+        #win-overlay.show {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        
+        #win-message {
+            font-size: 4em;
+            color: var(--live);
+            text-shadow: 0 0 10px var(--live), 0 0 20px var(--live);
+            animation: pulse-win 1.5s infinite alternate;
+        }
+
+        @keyframes pulse-win {
+            from { transform: scale(0.95); opacity: 0.8; }
+            to { transform: scale(1.05); opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <h1>Circuit Connect ⚡</h1>
+        <p>Connect <span style="color:var(--battery)" >battery</span> to the<span style="color:var(--bulb)"> light bulb</span> to complete the circuit.</p>
+
+        <div class="ui-panel">
+            <div class="controls">
+                <button id="newBtn">New Puzzle</button>
+                <button id="shuffleBtn">Shuffle</button>
+                <select id="sizeSel">
+                    <option value="6x6">Easy</option>
+                    <option value="8x6" selected>Medium</option>
+                    <option value="10x8">Hard</option>
+                    <option value="12x9">Expert</option>
+                </select>
+            </div>
+            <div class="status">
+                <span id="moves" class="pill">Moves: 0</span>
+                <span id="timer" class="pill">⏱ 0.0 s</span>
+                <span id="status" class="pill">Ready</span>
+            </div>
+        </div>
+
+        <canvas id="cv" width="800" height="540" aria-label="Circuit Connect board" role="img"></canvas>
+        
+    </div>
+    
+    <div id="win-overlay">
+        <div id="win-message">Circuit Completed!</div>
+    </div>
+
+    <script>
+        (() => {
+            const cv = document.getElementById('cv');
+            const ctx = cv.getContext('2d');
+            const newBtn = document.getElementById('newBtn');
+            const shuffleBtn = document.getElementById('shuffleBtn');
+            const sizeSel = document.getElementById('sizeSel');
+            const movesEl = document.getElementById('moves');
+            const timerEl = document.getElementById('timer');
+            const statusEl = document.getElementById('status');
+            const winOverlay = document.getElementById('win-overlay');
+
+            // Sound Effects
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            function playSound(frequency, duration, type = 'sine', volume = 0.5) {
+                const oscillator = audioCtx.createOscillator();
+                oscillator.type = type;
+                oscillator.frequency.value = frequency;
+                const gainNode = audioCtx.createGain();
+                gainNode.gain.setValueAtTime(volume, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                oscillator.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + duration);
+            }
+
+            // Grid
+            let COLS = 8, ROWS = 6;
+            let CELL = 64;
+            let ORIGIN = { x: 0, y: 0 };
+
+            // Tiles
+            const N = 1, E = 2, S = 4, W = 8;
+            const TYPES = {
+                empty: { mask: 0, draw: drawEmpty },
+                straight: { mask: N | S, draw: drawStraight },
+                corner: { mask: N | E, draw: drawCorner },
+                tee: { mask: N | E | S, draw: drawTee },
+                cross: { mask: N | E | S | W, draw: drawCross },
+                battery: { mask: E, draw: drawBattery },
+                bulb: { mask: W, draw: drawBulb },
+            };
+
+            // Board state
+            let board = [];
+            let start = { c: 0, r: 0 };
+            let goal = { c: 0, r: 0 };
+            let moves = 0;
+            let startTime = 0, running = false, won = false;
+
+            // Particles & glow animation
+            let electricParticles = [];
+            let particleTimer = 0;
+            const livePath = [];
+            let glowAlpha = 0;
+            let glowDirection = 1;
+            let winAnimationProgress = 0;
+
+            function fitCellSize() {
+                const pad = 24;
+                const innerW = cv.width - pad * 2;
+                const innerH = cv.height - pad * 2;
+                CELL = Math.floor(Math.min(innerW / COLS, innerH / ROWS));
+                const gridW = CELL * COLS;
+                const gridH = CELL * ROWS;
+                ORIGIN.x = Math.floor((cv.width - gridW) / 2);
+                ORIGIN.y = Math.floor((cv.height - gridH) / 2);
+            }
+
+            function idx(c, r) {
+                return r * COLS + c;
+            }
+
+            function rotateMask(mask, rot) {
+                let m = mask;
+                for (let i = 0; i < rot; i++) {
+                    const nm = ((m & N) ? E : 0) | ((m & E) ? S : 0) | ((m & S) ? W : 0) | ((m & W) ? N : 0);
+                    m = nm;
+                }
+                return m;
+            }
+
+            function neighbors(c, r) {
+                const list = [];
+                if (r > 0) list.push({ c, r: r - 1, dir: N, opp: S });
+                if (c < COLS - 1) list.push({ c: c + 1, r, dir: E, opp: W });
+                if (r < ROWS - 1) list.push({ c, r: r + 1, dir: S, opp: N });
+                if (c > 0) list.push({ c: c - 1, r, dir: W, opp: E });
+                return list;
+            }
+
+            function choosePath() {
+                const visited = new Set();
+                const path = [];
+                const stack = [];
+                const startId = idx(start.c, start.r);
+                stack.push(startId);
+                visited.add(startId);
+                let solved = false;
+
+                function findPath(currentId) {
+                    if (solved) return;
+                    path.push(currentId);
+                    if (currentId === idx(goal.c, goal.r)) {
+                        solved = true;
+                        return;
+                    }
+                    const c = currentId % COLS, r = Math.floor(currentId / COLS);
+                    const ns = neighbors(c, r);
+                    for (let i = ns.length - 1; i > 0; i--) {
+                        const j = Math.floor(Math.random() * (i + 1));
+                        [ns[i], ns[j]] = [ns[j], ns[i]];
+                    }
+                    for (const n of ns) {
+                        const id = idx(n.c, n.r);
+                        if (!visited.has(id)) {
+                            visited.add(id);
+                            findPath(id);
+                            if (solved) return;
+                        }
+                    }
+                    if (!solved) path.pop();
+                }
+                findPath(startId);
+                return path;
+            }
+
+            function typeForConnections(mask) {
+                const candidates = ['straight', 'corner', 'tee', 'cross'];
+                for (const name of candidates) {
+                    for (let rot = 0; rot < 4; rot++) {
+                        const m = rotateMask(TYPES[name].mask, rot);
+                        if (m === mask) return { type: name, rot };
+                    }
+                }
+                return { type: 'cross', rot: 0 };
+            }
+
+            function buildSolvedBoard() {
+                board = new Array(COLS * ROWS).fill(0).map(() => ({ type: 'empty', rot: 0, live: false }));
+                start = { c: 0, r: Math.floor(Math.random() * ROWS) };
+                goal = { c: COLS - 1, r: Math.floor(Math.random() * ROWS) };
+                board[idx(start.c, start.r)] = { type: 'battery', rot: 0, live: false };
+                board[idx(goal.c, goal.r)] = { type: 'bulb', rot: 0, live: false };
+
+                const p = choosePath();
+                if (p.length === 0) {
+                     buildSolvedBoard();
+                     return;
+                }
+
+                for (let i = 0; i < p.length; i++) {
+                    const id = p[i];
+                    const c = id % COLS, r = Math.floor(id / COLS);
+                    if (i === 0 || i === p.length - 1) continue;
+                    let mask = 0;
+                    const prevId = p[i - 1];
+                    const nextId = p[i + 1];
+                    const pc = prevId % COLS, pr = Math.floor(prevId / COLS);
+                    const nc = nextId % COLS, nr = Math.floor(nextId / COLS);
+                    if (pr === r - 1) mask |= N;
+                    if (pr === r + 1) mask |= S;
+                    if (pc === c - 1) mask |= W;
+                    if (pc === c + 1) mask |= E;
+                    if (nr === r - 1) mask |= N;
+                    if (nr === r + 1) mask |= S;
+                    if (nc === c - 1) mask |= W;
+                    if (nc === c + 1) mask |= E;
+                    const t = typeForConnections(mask);
+                    board[id] = { type: t.type, rot: t.rot, live: false };
+                }
+
+                if (p.length > 1) {
+                    const n1 = p[1];
+                    const nc = n1 % COLS, nr = Math.floor(n1 / COLS);
+                    let need = 0;
+                    if (nr === start.r - 1) need = N;
+                    if (nr === start.r + 1) need = S;
+                    if (nc === start.c - 1) need = W;
+                    if (nc === start.c + 1) need = E;
+                    let rot = 0, m = TYPES.battery.mask;
+                    for (rot = 0; rot < 4; rot++) {
+                        if (rotateMask(m, rot) === need) break;
+                    }
+                    board[idx(start.c, start.r)].rot = rot % 4;
+                }
+
+                if (p.length > 1) {
+                    const nprev = p[p.length - 2];
+                    const pc = nprev % COLS, pr = Math.floor(nprev / COLS);
+                    let need = 0;
+                    if (pr === goal.r - 1) need = N;
+                    if (pr === goal.r + 1) need = S;
+                    if (pc === goal.c - 1) need = W;
+                    if (pc === goal.c + 1) need = E;
+                    let rot = 0, m = TYPES.bulb.mask;
+                    for (rot = 0; rot < 4; rot++) {
+                        if (rotateMask(m, rot) === need) break;
+                    }
+                    board[idx(goal.c, goal.r)].rot = rot % 4;
+                }
+
+                for (let r = 0; r < ROWS; r++) {
+                    for (let c = 0; c < COLS; c++) {
+                        const id = idx(c, r);
+                        if (board[id].type === 'empty') {
+                            const roll = Math.random();
+                            let type = 'empty';
+                            if (roll < 0.15) type = 'corner';
+                            else if (roll < 0.3) type = 'straight';
+                            else if (roll < 0.4) type = 'tee';
+                            else if (roll < 0.42) type = 'cross';
+                            const rot = Math.floor(Math.random() * 4);
+                            board[id] = { type, rot, live: false };
+                        }
+                    }
+                }
+            }
+
+            function scrambleRotations() {
+                for (let i = 0; i < board.length; i++) {
+                    if (board[i].type === 'battery' || board[i].type === 'bulb') continue;
+                    board[i].rot = Math.floor(Math.random() * 4);
+                }
+                moves = 0;
+                startTime = performance.now();
+                running = true;
+                won = false;
+                winOverlay.classList.remove('show');
+                updateHUD();
+                electricParticles = [];
+            }
+
+            function updateHUD() {
+                movesEl.textContent = `Moves: ${moves}`;
+                const t = running ? ((performance.now() - startTime) / 1000).toFixed(1) : '0.0';
+                timerEl.textContent = `⏱ ${t} s`;
+                statusEl.textContent = won ? 'Finished! 🥳' : 'Connect the circuit';
+            }
+
+            function tick() {
+                if (running) updateHUD();
+                draw();
+                if (won) {
+                    updateParticles();
+                    drawParticles();
+                } else {
+                    electricParticles = [];
+                }
+                requestAnimationFrame(tick);
+            }
+            
+            function liveMaskAt(c, r) {
+                const tile = board[idx(c, r)];
+                return rotateMask(TYPES[tile.type].mask, tile.rot);
+            }
+
+            function floodPower() {
+                for (const t of board) t.live = false;
+                const q = [];
+                livePath.length = 0;
+                q.push({ c: start.c, r: start.r });
+                const vis = new Set([idx(start.c, start.r)]);
+
+                while (q.length) {
+                    const { c, r } = q.shift();
+                    const tileId = idx(c, r);
+                    const mask = liveMaskAt(c, r);
+                    board[tileId].live = true;
+                    livePath.push({ c, r });
+
+                    for (const n of neighbors(c, r)) {
+                        if (!(mask & n.dir)) continue;
+                        const nid = idx(n.c, n.r);
+                        const nmask = liveMaskAt(n.c, n.r);
+                        if (!(nmask & n.opp)) continue;
+                        if (!vis.has(nid)) {
+                            vis.add(nid);
+                            q.push({ c: n.c, r: n.r });
+                        }
+                    }
+                }
+
+                const goalLive = board[idx(goal.c, goal.r)].live;
+                if (goalLive && !won) {
+                    won = true;
+                    running = false;
+                    statusEl.textContent = 'Sirkuit Selesai!';
+                    winOverlay.classList.add('show');
+                    playSound(400, 0.2, 'square');
+                    setTimeout(() => playSound(600, 0.4, 'triangle'), 100);
+                    setTimeout(() => playSound(800, 0.6, 'triangle'), 200);
+                }
+            }
+
+            function tileRect(c, r) {
+                return { x: ORIGIN.x + c * CELL, y: ORIGIN.y + r * CELL, w: CELL, h: CELL };
+            }
+
+            function drawGrid() {
+                ctx.fillStyle = '#264580';
+                ctx.fillRect(0, 0, cv.width, cv.height);
+                ctx.strokeStyle = 'var(--grid)';
+                ctx.lineWidth = 1;
+                for (let r = 0; r <= ROWS; r++) {
+                    const y = ORIGIN.y + r * CELL + 0.5;
+                    ctx.beginPath();
+                    ctx.moveTo(ORIGIN.x + 0.5, y);
+                    ctx.lineTo(ORIGIN.x + COLS * CELL + 0.5, y);
+                    ctx.stroke();
+                }
+                for (let c = 0; c <= COLS; c++) {
+                    const x = ORIGIN.x + c * CELL + 0.5;
+                    ctx.beginPath();
+                    ctx.moveTo(x, ORIGIN.y + 0.5);
+                    ctx.lineTo(x, ORIGIN.y + ROWS * CELL + 0.5);
+                    ctx.stroke();
+                }
+            }
+
+            function draw() {
+                drawGrid();
+                for (let r = 0; r < ROWS; r++) {
+                    for (let c = 0; c < COLS; c++) {
+                        const t = board[idx(c, r)];
+                        const rect = tileRect(c, r);
+                        const live = t.live;
+                        TYPES[t.type].draw(rect, t.rot, live);
+                    }
+                }
+                if (board[idx(goal.c, goal.r)].live) {
+                    const { x, y, w, h } = tileRect(goal.c, goal.r);
+                    ctx.strokeStyle = `var(--live)`;
+                    ctx.lineWidth = 6;
+                    ctx.strokeRect(x + 5, y + 5, w - 10, h - 10);
+                }
+            }
+            
+            function drawGlow(rect, color, live) {
+                if (!live) return;
+                const cx = rect.x + rect.w / 2;
+                const cy = rect.y + rect.h / 2;
+                const baseRadius = rect.w * 0.3;
+                const maxRadius = rect.w * 0.5;
+                const radius = baseRadius + (maxRadius - baseRadius) * (Math.sin(performance.now() / 300) + 1) / 2;
+                
+                ctx.globalCompositeOperation = 'lighter';
+                ctx.fillStyle = `${color}`;
+                ctx.filter = `blur(10px)`;
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.filter = 'none';
+                ctx.globalCompositeOperation = 'source-over';
+            }
+
+            // Electricity particle system
+            function createParticle(startNode) {
+                return {
+                    x: startNode.c * CELL + ORIGIN.x + CELL / 2,
+                    y: startNode.r * CELL + ORIGIN.y + CELL / 2,
+                    speed: 4 + Math.random() * 2, // Increased speed for faster movement
+                    pathIndex: 0,
+                    baseSize: 2 + Math.random() * 2,
+                    alpha: 1,
+                    flickerPhase: Math.random() * Math.PI * 2
+                };
+            }
+
+            function updateParticles() {
+                particleTimer++;
+                if (particleTimer % 5 === 0 && livePath.length > 1) {
+                    electricParticles.push(createParticle(livePath[0]));
+                }
+
+                for (let i = electricParticles.length - 1; i >= 0; i--) {
+                    const p = electricParticles[i];
+                    // Sparkle effect with size and alpha flicker
+                    p.size = p.baseSize * (0.8 + 0.2 * Math.sin(performance.now() / 100 + p.flickerPhase));
+                    p.alpha = 0.7 + 0.3 * Math.sin(performance.now() / 150 + p.flickerPhase);
+
+                    if (p.pathIndex >= livePath.length - 1) {
+                        p.alpha -= 0.05;
+                        if (p.alpha <= 0) {
+                            electricParticles.splice(i, 1);
+                        }
+                        continue;
+                    }
+
+                    const nextNode = livePath[p.pathIndex + 1];
+                    const targetX = nextNode.c * CELL + ORIGIN.x + CELL / 2;
+                    const targetY = nextNode.r * CELL + ORIGIN.y + CELL / 2;
+                    const dx = targetX - p.x;
+                    const dy = targetY - p.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist < p.speed) {
+                        p.x = targetX;
+                        p.y = targetY;
+                        p.pathIndex++;
+                    } else {
+                        p.x += (dx / dist) * p.speed;
+                        p.y += (dy / dist) * p.speed;
+                    }
+                }
+            }
+
+            function drawParticles() {
+                for (const p of electricParticles) {
+                    ctx.fillStyle = `rgba(252, 211, 77, ${p.alpha})`;
+                    ctx.shadowColor = `rgba(252, 211, 77, ${p.alpha})`;
+                    ctx.shadowBlur = p.size * 2;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                }
+            }
+
+            // Wire drawing primitives
+            function drawWireSegment(rect, from, length, live) {
+                const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+                ctx.lineCap = 'round';
+                ctx.strokeStyle = live ? 'var(--live)' : 'var(--wire)';
+                ctx.lineWidth = rect.w * 0.18;
+                ctx.beginPath();
+                if (from === 'N') { ctx.moveTo(cx, cy); ctx.lineTo(cx, rect.y + length); }
+                if (from === 'S') { ctx.moveTo(cx, cy); ctx.lineTo(cx, rect.y + rect.h - length); }
+                if (from === 'E') { ctx.moveTo(cx, cy); ctx.lineTo(rect.x + rect.w - length, cy); }
+                if (from === 'W') { ctx.moveTo(cx, cy); ctx.lineTo(rect.x + length, cy); }
+                ctx.stroke();
+            }
+
+            function drawJunction(rect, live) {
+                const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+                ctx.fillStyle = live ? 'var(--live)' : 'var(--wire)';
+                ctx.beginPath(); ctx.arc(cx, cy, rect.w * 0.07, 0, Math.PI * 2); ctx.fill();
+            }
+
+            function drawMask(rect, mask, live) {
+                if (mask & N) drawWireSegment(rect, 'N', rect.w * 0.15, live);
+                if (mask & E) drawWireSegment(rect, 'E', rect.w * 0.15, live);
+                if (mask & S) drawWireSegment(rect, 'S', rect.w * 0.15, live);
+                if (mask & W) drawWireSegment(rect, 'W', rect.w * 0.15, live);
+                const arms = ((mask & N) ? 1 : 0) + ((mask & E) ? 1 : 0) + ((mask & S) ? 1 : 0) + ((mask & W) ? 1 : 0);
+                if (arms >= 2) drawJunction(rect, live);
+            }
+
+            function drawEmpty(rect) { ctx.fillStyle = 'var(--bg)'; ctx.fillRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2); }
+            function drawStraight(rect, rot, live) { drawMask(rect, rotateMask(TYPES.straight.mask, rot), live); }
+            function drawCorner(rect, rot, live) { drawMask(rect, rotateMask(TYPES.corner.mask, rot), live); }
+            function drawTee(rect, rot, live) { drawMask(rect, rotateMask(TYPES.tee.mask, rot), live); }
+            function drawCross(rect, rot, live) { drawMask(rect, rotateMask(TYPES.cross.mask, rot), live); }
+            
+            function drawBattery(rect, rot, live) {
+                const mask = rotateMask(TYPES.battery.mask, rot);
+                drawGlow(rect, 'var(--battery)', true);
+                drawMask(rect, mask, live);
+                const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+                ctx.fillStyle = 'var(--battery)';
+                const w = rect.w * 0.42, h = rect.h * 0.24;
+                ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
+                ctx.fillStyle = '#111';
+                ctx.fillRect(cx + w / 2 - 4, cy - h * 0.25, 6, h * 0.5);
+            }
+
+            function drawBulb(rect, rot, live) {
+                const mask = rotateMask(TYPES.bulb.mask, rot);
+                drawGlow(rect, 'var(--bulb)', true);
+                drawMask(rect, mask, live);
+                const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+                ctx.beginPath();
+                ctx.fillStyle = live ? 'var(--bulb-on)' : 'var(--bulb)';
+                if (live) {
+                    ctx.shadowColor = '#ffffff';
+                    ctx.shadowBlur = 60;
+                    ctx.shadowOffsetX = 0;
+                    ctx.shadowOffsetY = 0;
+                } else {
+                    ctx.strokeStyle = '#000000';
+                    ctx.lineWidth = 2;
+                }
+                ctx.arc(cx, cy, rect.w * 0.18, 0, Math.PI * 2);
+                ctx.fill();
+                if (!live) ctx.stroke();
+                ctx.shadowBlur = 0;
+                ctx.shadowColor = 'transparent';
+            }
+
+            function handleInteraction(e) {
+                if (won) return;
+                const rect = cv.getBoundingClientRect();
+                const clientX = e.clientX || (e.touches[0] && e.touches[0].clientX);
+                const clientY = e.clientY || (e.touches[0] && e.touches[0].clientY);
+                if (!clientX || !clientY) return;
+
+                const mx = clientX - rect.left;
+                const my = clientY - rect.top;
+                const c = Math.floor((mx - ORIGIN.x) / CELL);
+                const r = Math.floor((my - ORIGIN.y) / CELL);
+
+                if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+                const id = idx(c, r);
+                const t = board[id];
+                if (t.type === 'battery' || t.type === 'bulb') return;
+
+                t.rot = (t.rot + 1) % 4;
+                moves++;
+                statusEl.textContent = 'Memutar...';
+                floodPower();
+                playSound(300, 0.05, 'square', 0.3);
+            }
+
+            cv.addEventListener('click', handleInteraction);
+            cv.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                handleInteraction(e);
+            }, { passive: false });
+
+            function newPuzzle() {
+                const [cw, ch] = sizeSel.value.split('x').map(Number);
+                COLS = cw;
+                ROWS = ch;
+                fitCellSize();
+                buildSolvedBoard();
+                scrambleRotations();
+                floodPower();
+                statusEl.textContent = 'Siap';
+            }
+
+            function shuffle() {
+                scrambleRotations();
+                floodPower();
+                statusEl.textContent = 'Mengacak...';
+                playSound(200, 0.1, 'sawtooth');
+            }
+
+            newBtn.addEventListener('click', newPuzzle);
+            shuffleBtn.addEventListener('click', shuffle);
+            sizeSel.addEventListener('change', newPuzzle);
+
+            winOverlay.addEventListener('click', () => {
+                winOverlay.classList.remove('show');
+            });
+
+            // Init
+            fitCellSize();
+            newPuzzle();
+            setInterval(() => {
+                if (running) floodPower();
+            }, 150);
+            tick();
+        })();
+    </script>
+</body>
+</html>
